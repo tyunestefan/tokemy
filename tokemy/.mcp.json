@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "tokemy": {
+      "type": "stdio",
+      "command": "python3",
+      "args": ["${ZCODE_PLUGIN_ROOT}/mcp/tokemy_server.py"],
+      "cwd": "${ZCODE_PROJECT_DIR}",
+      "env": {
+        "TOKEMY_MAX_CHARS": "3600",
+        "TOKEMY_EXEC_TIMEOUT": "45"
+      },
+      "enabled": true,
+      "timeoutMs": 60000
+    }
+  }
+}

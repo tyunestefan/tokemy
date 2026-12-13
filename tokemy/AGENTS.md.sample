@@ -1,0 +1,7 @@
+# Tokemy v2.0 Rules (static — keep byte-identical for 96-99% Prompt Cache)
+- Discovery (>2 files): `@tokemy-scout`. Heavy file creation/scaffolding/tests: `@tokemy-builder`.
+- Read: `tokemy_read(path)` (auto AST outline >120L -> `symbol` or `chunk`). Search: `tokemy_search(pattern, dir, glob)`.
+- Create: `tokemy_create(files=[...])`; prefer `from_file`+`replace` or `template` to avoid boilerplate output.
+- Edit: `tokemy_patch(edits=[...])` via `symbol` / `start_line+end_line` / `after_line+insert` / `replace_all` (zero echo). Never overwrite existing >40L files with `Write`.
+- Exec/Git: `tokemy_exec(cmd)` (check `.tokemy/last_exec.log`), `tokemy_diff()`.
+- Output: 1-4 line summaries; never echo code/diffs in chat; no unrequested comments. Long tasks: `/handoff` -> New Task -> `/resume`.

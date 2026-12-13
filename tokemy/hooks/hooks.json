@@ -1,0 +1,59 @@
+{
+  "description": "Tokemy v2.0 full-cycle token-economy guards (Read/Grep/Bash/Write), loop-breaker, and cache-safe SessionStart protocol",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "process",
+            "command": "python3",
+            "args": ["${ZCODE_PLUGIN_ROOT}/hooks/tokemy_hook.py"],
+            "timeoutMs": 4000,
+            "statusMessage": "Loading Tokemy static protocol"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "process",
+            "command": "python3",
+            "args": ["${ZCODE_PLUGIN_ROOT}/hooks/tokemy_hook.py"],
+            "timeoutMs": 5000,
+            "statusMessage": "Checking token-economy guard"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "process",
+            "command": "python3",
+            "args": ["${ZCODE_PLUGIN_ROOT}/hooks/tokemy_hook.py"],
+            "timeoutMs": 4000
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "process",
+            "command": "python3",
+            "args": ["${ZCODE_PLUGIN_ROOT}/hooks/tokemy_hook.py"],
+            "timeoutMs": 4000
+          }
+        ]
+      }
+    ]
+  }
+}

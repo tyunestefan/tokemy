@@ -1,0 +1,14 @@
+{
+  "name": "dev-tokemy-local",
+  "plugins": [
+    {
+      "name": "tokemy",
+      "source": "./tokemy",
+      "version": "2.2.2",
+      "description": "Maximum token-efficiency & prefix-cache toolkit for ZCode: AST outlines, smart search, batch fuzzy patch, shell compression, guards, scout subagent, handoff checkpoints.",
+      "displayName": "Tokemy",
+      "category": "developer-tools",
+      "icon": "https://gist.githubusercontent.com/tyunestefan/56caa2afde79fcd3c061bda8e625807e/raw/49e45b7754b9cfc38c8f59439a7e2edc7d15f22d/icon.png"
+    }
+  ]
+}

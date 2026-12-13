@@ -1,0 +1,4 @@
+# Core Tokemy MCP server and ZCode hooks require ZERO third-party packages (pure Python >= 3.9 stdlib).
+# Install these optional dependencies ONLY if you inspect PDF or PPTX documents with tokemy_read(path, page=N):
+pypdf>=4.0
+python-pptx>=0.6.21
