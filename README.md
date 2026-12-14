@@ -13,7 +13,7 @@
 
 ## Install (any OS)
 1. ZCode → **Settings/Plugin Marketplace → + (Add marketplace)**
-2. Paste: `tyunestefan/tokemy` (owner/repo shorthand; or `tyunestefan/tokemy@v2.3.0` to pin a release; full git URL and local path also work)
+2. Paste: `path to the plugin`
 3. Install **Tokemy**
 
 Fallback (older clients): download the release ZIP and point the marketplace to its `plugins` folder.
