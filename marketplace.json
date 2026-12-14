@@ -1,12 +1,12 @@
 {
-  "name": "Tokemy-plugin",
+  "name": "tokemy-plugin",
   "description": "Tokemy - extreme token-efficiency & prefix-cache plugin for ZCode",
   "plugins": [
     {
       "name": "tokemy",
       "source": "./tokemy",
       "description": "Extreme token-efficiency & prefix-cache toolkit: 10 MCP tools, hook guards, subagents, vision budget.",
-      "version": "2.3.0",
+      "version": "2.4.0",
       "category": "developer-tools",
       "tags": [
         "tokens",

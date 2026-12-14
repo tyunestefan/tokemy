@@ -23,7 +23,7 @@ STATIC_SESSION_PROTOCOL = (
     "CREATE via tokemy_create (batch files=[...], clone from_file+replace, or template) — never overwrite existing >40L files with Write. "
     "EDIT via tokemy_patch without echoing old code (use symbol, start_line+end_line, after_line+insert, replace_all, or batch edits[]). "
     "EXEC via tokemy_exec, GIT via tokemy_diff. "
-    "IMAGES via tokemy_look (never raw-Read PNG/JPG/TIFF; budget 3 looks / 20s). "
+    "IMAGES via tokemy_look tile-first ~250tok; detail -> region='x,y,w,h' zoom (~250tok); quality='high' ONLY with reason & src>800px (1/window). "
     "Delegate multi-file discovery to @tokemy-scout and heavy boilerplate/file generation to @tokemy-builder. "
     "Keep replies ultra-concise (1-4 lines); never repeat code/diffs in chat or add unrequested comments."
 )

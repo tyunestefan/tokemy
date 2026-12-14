@@ -15,3 +15,4 @@ Output tokens cost ~14x more than cached input on GLM-5.3 — optimize BOTH read
 6. **Zero-echo edits:** Use `tokemy_patch(edits=[...])` across multiple files in 1 call. Prefer `symbol`, `start_line`+`end_line`, `after_line`+`insert`, or `replace_all` so you never waste output tokens echoing old code. Never overwrite existing >40L files with `Write`.
 7. **Run & diff:** `tokemy_exec(cmd)` (inspect `.tokemy/last_exec.log` on cap instead of re-running); `tokemy_diff()` for git.
 8. **Output discipline:** Reply in 1-4 concise lines; never paste file contents/diffs back to chat or add unrequested comments. Reset long tasks cleanly via `/handoff` -> New Task -> `/resume`.
+9. **Vision economy (adaptive HQ):** tokemy_look is tile-first (~250 tok). Need detail? `region='x,y,w,h'` (px or 0-1 fractions) crops+retiles — real magnification at the same ~250 tok. `quality='high'` (~1000 tok) ONLY with `reason` AND source >800px (1/window); auto-refused otherwise.

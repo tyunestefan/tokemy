@@ -1238,6 +1238,8 @@ def _apply_one_edit(item: Dict[str, Any]) -> str:
     target = str(item.get("target") or "").replace("\r\n", "\n")
     replacement = str(item.get("replacement") if item.get("replacement") is not None else "").replace("\r\n", "\n")
     insert_text = str(item.get("insert") if item.get("insert") is not None else replacement).replace("\r\n", "\n")
+    if not replacement and item.get("insert") is not None:
+        replacement = insert_text  # 'insert' is a first-class alias of 'replacement' in ALL modes (was silently dropped in symbol/range/fuzzy)
 
     mode_tag = ""
     edit_line = 1
@@ -1349,7 +1351,9 @@ def _apply_one_edit(item: Dict[str, Any]) -> str:
     syn_part = f" [{syn}]" if syn else ""
     tag_part = f" ({mode_tag})" if mode_tag else ""
     delta = f"-{rem}/+{add}" if (rem or add) else "patched"
-    return f"OK {disp} L{edit_line}: {delta}{tag_part}{syn_part}"
+    first_ins = next((ln.strip() for ln in replacement.splitlines() if ln.strip()), "")
+    first_part = f' 1st="{first_ins[:60]}"' if first_ins and add else ""
+    return f"OK {disp} L{edit_line}: {delta}{tag_part}{syn_part}{first_part}"
 
 
 @hard_cap
@@ -1389,8 +1393,22 @@ def tokemy_patch(
 
     results: List[str] = []
     ok_count = 0
+    shift = 0  # cumulative line delta; auto-remaps stale line anchors of later same-file batch edits
+    prev_path = ""
     for item in items[:25]:
+        cur_path = str(item.get("path") or "")
+        if cur_path != prev_path:
+            shift = 0
+            prev_path = cur_path
+        elif shift:
+            for key in ("start_line", "end_line", "after_line", "before_line"):
+                v = item.get(key)
+                if isinstance(v, int) and v + shift > 0:
+                    item[key] = v + shift
         res = _apply_one_edit(item)
+        m = re.search(r" L(\d+): -(\d+)/\+(\d+)", res)
+        if m:
+            shift += int(m.group(3)) - int(m.group(2))
         if res.startswith("OK "):
             ok_count += 1
         results.append(res)
@@ -1781,10 +1799,11 @@ def tokemy_deps(dir: str = ".") -> str:
 _LOOK_WINDOW = 20.0      # anti-loop sliding window (seconds)
 _LOOK_MAX_IN_WINDOW = 3  # up to 3 looks without pause, then wait out the window
 _look_times: list = []
+_high_look_times: list = []  # adaptive vision: 1 high-quality look per window
 
 
-def tokemy_look(image_path: str, focus: str = "full", quality: str = "tile") -> Dict[str, Any]:
-    """Compress an image (png/jpg/tiff/webp/bmp) and return native MCP ImageContent. quality='tile' (default): <=400x400 q60, ~1 vision tile (~250 tokens). quality='high': <=800x800 q80 (~4 tiles, ~1000 tokens) — ONLY when detail is required. focus=center square-crops first. Budget: max 3 looks per 20s window."""
+def tokemy_look(image_path: str, focus: str = "full", quality: str = "tile", region: str = "", reason: str = "") -> Dict[str, Any]:
+    """Adaptive vision, tile-first. quality='tile' (default): <=400x400 q60 (~250 tok) overview. Need detail -> region='x,y,w,h' (px or 0-1 fractions): crop re-tiled at ~250 tok, real magnification. quality='high' (<=800x800 q80, ~1000 tok) ONLY with reason (>=8 chars) AND source >800px; auto-refused otherwise; max 1 per window. focus=center square-crops. Budget: 3 looks / 20s."""
     import base64
     import tempfile
     import time as _time
@@ -1792,7 +1811,9 @@ def tokemy_look(image_path: str, focus: str = "full", quality: str = "tile") -> 
     while _look_times and now - _look_times[0] > _LOOK_WINDOW:
         _look_times.pop(0)
     if len(_look_times) >= _LOOK_MAX_IN_WINDOW:
-        return {"content": [{"type": "text", "text": f"[TOKEMY-LOOK] лимит: {_LOOK_MAX_IN_WINDOW} просмотров за {_LOOK_WINDOW:.0f}с — сделай паузу или решай по уже увиденному."}], "isError": True}
+        return {"content": [{"type": "text", "text": f"[TOKEMY-LOOK] лимит: {_LOOK_MAX_IN_WINDOW} просмотров за {_LOOK_WINDOW:.0f}с — решай по уже увиденному или уточни region='x,y,w,h'."}], "isError": True}
+    while _high_look_times and now - _high_look_times[0] > _LOOK_WINDOW:
+        _high_look_times.pop(0)
     p = _abs(image_path)
     if not os.path.isfile(p):
         return {"content": [{"type": "text", "text": f"[TOKEMY-LOOK] not a file: {p}"}], "isError": True}
@@ -1804,25 +1825,54 @@ def tokemy_look(image_path: str, focus: str = "full", quality: str = "tile") -> 
         img.load()
         if img.mode != "RGB":
             img = img.convert("RGB")
+        src_w, src_h = img.size
+        crop_note = ""
+        if region:
+            try:
+                parts = [float(v) for v in str(region).replace(" ", "").split(",")]
+            except ValueError:
+                parts = []
+            if len(parts) != 4:
+                return {"content": [{"type": "text", "text": "[TOKEMY-LOOK] region должен быть 'x,y,w,h' (px или 0–1 доли)."}], "isError": True}
+            rx, ry, rw, rh = parts
+            if 0 < rx <= 1 and 0 < ry <= 1 and 0 < rw <= 1 and 0 < rh <= 1:
+                rx, ry, rw, rh = rx * src_w, ry * src_h, rw * src_w, rh * src_h
+            rx, ry = max(0, int(rx)), max(0, int(ry))
+            rw = max(16, min(int(rw), src_w - rx))
+            rh = max(16, min(int(rh), src_h - ry))
+            img = img.crop((rx, ry, rx + rw, ry + rh))
+            crop_note = f", zoom x{max(rw, rh) / 400.0:.1f}"
+        if quality == "high":
+            if len((reason or "").strip()) < 8:
+                return {"content": [{"type": "text", "text": "[TOKEMY-LOOK] quality='high' отклонён: нужен reason (>=8 симв.) — что именно не читается на tile. Дешевле region='x,y,w,h': реальный зум за те же ~250 tok."}], "isError": True}
+            if max(src_w, src_h) <= 800:
+                return {"content": [{"type": "text", "text": f"[TOKEMY-LOOK] {src_w}x{src_h}px: quality='high' не добавит разрешения (потолок high = 800px). region-зум покроет деталь за ~250 tok."}], "isError": True}
+            if _high_look_times:
+                return {"content": [{"type": "text", "text": "[TOKEMY-LOOK] 1 high-look за окно уже был — дальше region-зум (~250 tok)."}], "isError": True}
+            _high_look_times.append(now)
         if focus == "center":
             w, h = img.size
             s = min(w, h)
             img = img.crop(((w - s) // 2, (h - s) // 2, (w + s) // 2, (h + s) // 2))
-        max_px, q = (400, 60) if quality == "tile" else (800, 80)
+        max_px, q = (800, 80) if quality == "high" else (400, 60)
         img.thumbnail((max_px, max_px))
         out_path = os.path.join(tempfile.gettempdir(), "_tokemy_eye.jpg")
         img.save(out_path, "JPEG", quality=q)
         _look_times.append(now)
         b64 = base64.b64encode(open(out_path, "rb").read()).decode("ascii")
-        cost = "~1 vision tile / ~250 tok" if quality == "tile" else "~4 tiles / ~1000 tok — use only when detail was required"
+        cost = "~4 tiles / ~1000 tok" if quality == "high" else "~1 vision tile / ~250 tok"
+        hint = "" if quality == "high" or region else " Детали не видны? -> region='x,y,w,h' (реальный зум, те же ~250 tok)."
+        tag = quality + ("+region" if region else "")
         return {"content": [
             {"type": "image", "data": b64, "mimeType": "image/jpeg"},
-            {"type": "text", "text": f"[TOKEMY-LOOK:{quality}] {os.path.basename(p)} -> {img.size[0]}x{img.size[1]} JPEG q{q}, {os.path.getsize(out_path) // 1024} KB ({cost}). Preview: {out_path}"},
+            {"type": "text", "text": f"[TOKEMY-LOOK:{tag}] {os.path.basename(p)} {src_w}x{src_h}{crop_note} -> {img.size[0]}x{img.size[1]} q{q}, {os.path.getsize(out_path) // 1024}KB ({cost}).{hint}"},
         ]}
     except ImportError:
         return {"content": [{"type": "text", "text": "[TOKEMY-LOOK] Pillow missing: python3 -m pip install --user pillow"}], "isError": True}
     except Exception as exc:
         return {"content": [{"type": "text", "text": f"[TOKEMY-LOOK] failed: {exc}"}], "isError": True}
+
+
 
 
 # ---------- Deterministic Tight MCP Tool Schemas ----------
@@ -1882,7 +1932,7 @@ TOOL_SPECS: List[Dict[str, Any]] = [
     },
     {
         "name": "tokemy_patch",
-        "description": "Zero-echo single/batch edits=[...]: replace by symbol, start_line+end_line, after_line+insert, replace_all=[[old,new]], or target (with fuzzy fallback) + auto syntax check.",
+        "description": "Zero-echo single/batch edits=[...]: replace by symbol, start_line+end_line, after_line+insert, replace_all=[[old,new]], or target (fuzzy fallback) + auto syntax check. insert == replacement in ALL modes; batch auto-remaps line anchors of later same-file edits; receipts quote 1st inserted line.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1946,20 +1996,6 @@ TOOL_SPECS: List[Dict[str, Any]] = [
         "fn": tokemy_state,
     },
     {
-        "name": "tokemy_look",
-        "description": "Safe vision: compress image (png/jpg/tiff) as native ImageContent. quality='tile' (default) = <=400x400 q60 (~250 tok); quality='high' = <=800x800 q80 (~1000 tok) only when detail required. focus=center square-crops. Budget: max 3 looks per 20s window.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "image_path": {"type": "string"},
-                "focus": {"type": "string", "enum": ["full", "center"], "default": "full"},
-                "quality": {"type": "string", "enum": ["tile", "high"], "default": "tile"},
-            },
-            "required": ["image_path"],
-        },
-        "fn": tokemy_look,
-    },
-    {
         "name": "tokemy_batch",
         "description": "Read up to 6 files in ONE call (outline|chunk|symbol|meta, shared line range). Saves round-trips; total output hard-capped.",
         "inputSchema": {
@@ -1984,6 +2020,22 @@ TOOL_SPECS: List[Dict[str, Any]] = [
             },
         },
         "fn": tokemy_deps,
+    },
+    {
+        "name": "tokemy_look",
+        "description": "Adaptive vision, tile-first: <=400x400 q60 (~250 tok) overview. Need detail -> region='x,y,w,h' (px or 0-1) crop re-tiled at ~250 tok with real magnification. quality='high' (~1000 tok) ONLY with reason AND source >800px (max 1/window); auto-refused otherwise.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "image_path": {"type": "string"},
+                "focus": {"type": "string", "enum": ["full", "center"], "default": "full"},
+                "quality": {"type": "string", "enum": ["tile", "high"], "default": "tile"},
+                "region": {"type": "string", "description": "crop 'x,y,w,h' (px or 0-1 fractions); retiled ~250 tok"},
+                "reason": {"type": "string", "description": "required for quality='high': what tile couldn't show"},
+            },
+            "required": ["image_path"],
+        },
+        "fn": tokemy_look,
     },
 ]
 
