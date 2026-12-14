@@ -12,9 +12,11 @@
 - Subagents: `tokemy-scout` (exploration), `tokemy-builder` (cheap file creation)
 
 ## Install (any OS)
-1. `git clone https://github.com/tyunestefan/tokemy.git`
-2. ZCode → **Plugin Marketplace → Add → Add Plugin Marketplace** → select the cloned `tokemy/plugins` directory
-3. Install **Tokemy** from the `dev-tokemy-local` market
+1. ZCode → **Settings/Plugin Marketplace → + (Add marketplace)**
+2. Paste: `tyunestefan/tokemy` (owner/repo shorthand; or `tyunestefan/tokemy@v2.3.0` to pin a release; full git URL and local path also work)
+3. Install **Tokemy**
+
+Fallback (older clients): download the release ZIP and point the marketplace to its `plugins` folder.
 
 ## Requirements
 - Python 3.8+ (`python3` in PATH; on Windows use `python3` alias or adjust `.mcp.json`)
