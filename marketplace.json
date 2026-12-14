@@ -14,7 +14,8 @@
         "mcp",
         "cache"
       ],
-      "displayName": "Tokemy"
+      "displayName": "Tokemy",
+      "icon": "https://gist.githubusercontent.com/tyunestefan/56caa2afde79fcd3c061bda8e625807e/raw/49e45b7754b9cfc38c8f59439a7e2edc7d15f22d/icon.png"
     }
   ]
 }
