@@ -1,5 +1,5 @@
 {
-  "name": "dev-tokemy-local",
+  "name": "Tokemy-plugin",
   "description": "Tokemy - extreme token-efficiency & prefix-cache plugin for ZCode",
   "plugins": [
     {
