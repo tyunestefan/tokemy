@@ -1,6 +1,6 @@
 {
   "name": "tokemy",
-  "version": "2.2.2",
+  "version": "2.3.0",
   "description": "Full-cycle (Read + Create + Edit + Output) token-economy & 96-99% GLM prefix-cache plugin for ZCode",
   "license": "MIT",
   "keywords": [

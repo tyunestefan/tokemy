@@ -4,7 +4,7 @@
     {
       "name": "tokemy",
       "source": "./tokemy",
-      "version": "2.2.2",
+      "version": "2.3.0",
       "description": "Maximum token-efficiency & prefix-cache toolkit for ZCode: AST outlines, smart search, batch fuzzy patch, shell compression, guards, scout subagent, handoff checkpoints.",
       "displayName": "Tokemy",
       "category": "developer-tools",

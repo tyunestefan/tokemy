@@ -44,7 +44,7 @@ BINARY_EXT = {
     ".mp3", ".mp4", ".mov", ".avi", ".mkv", ".wav", ".flac",
     ".woff", ".woff2", ".ttf", ".otf", ".eot",
 }
-DOC_EXT = {".pdf", ".pptx", ".ppt"}
+DOC_EXT = {".pdf", ".pptx", ".ppt", ".docx", ".xlsx"}
 LOCK_FILES = {
     "package-lock.json", "pnpm-lock.yaml", "poetry.lock", "Cargo.lock",
     "yarn.lock", "composer.lock", "Pipfile.lock", "uv.lock", "bun.lockb",
@@ -725,6 +725,26 @@ def _read_doc(path: str, page: int) -> str:
             body = "\n---\n".join(parts)[:2800] or "(no text)"
             out = f"[TOKEMY-DOC] {name} slide {page}/{total}\n" + _clip_lines(body)
             _record_savings("tokemy_read:pptx", os.path.getsize(path), len(out), name, kind="input")
+            return out
+        if ext == ".docx":  # stdlib extraction — no python-pptx needed
+            import zipfile as _zf
+            xml = _zf.ZipFile(path).read("word/document.xml").decode("utf-8", "replace")
+            paras = ["".join(_DOCX_T_RE.findall(p)) for p in xml.split("</w:p>")]
+            text = "\n".join(x for x in (s.strip() for s in paras) if x)
+            page_text = text[(page - 1) * 2500: page * 2500] or "(end of document)"
+            out = f"[TOKEMY-DOC] {name} chunk {page} (~2500 chars/page)\n" + _clip_lines(page_text)
+            _record_savings("tokemy_read:docx", os.path.getsize(path), len(out), name, kind="input")
+            return out
+        if ext == ".xlsx":  # stdlib summary — no openpyxl needed
+            import zipfile as _zf
+            with _zf.ZipFile(path) as z:
+                names = z.namelist()
+                sheets = [n for n in names if _XLSX_SHEET_RE.match(n)]
+                strings = []
+                if "xl/sharedStrings.xml" in names:
+                    strings = _SHARED_T_RE.findall(z.read("xl/sharedStrings.xml").decode("utf-8", "replace"))
+            out = f"[TOKEMY-DOC] {name}: {len(sheets)} sheet(s), {len(strings)} unique strings\n" + _clip_lines(" | ".join(strings[:60]))
+            _record_savings("tokemy_read:xlsx", os.path.getsize(path), len(out), name, kind="input")
             return out
     except ImportError as exc:
         return f"[TOKEMY-DOC] missing optional package: {exc}. Install: pip install pypdf python-pptx"
@@ -1688,6 +1708,74 @@ def tokemy_state(
     return f"[TOKEMY-STATE] unknown action '{action}' (use save|load|stats)"
 
 
+# ---------- Batch reads & dependency manifests ----------
+
+_DOCX_T_RE = re.compile(r"<w:t[^>]*>([^<]*)</w:t>")
+_XLSX_SHEET_RE = re.compile(r"xl/worksheets/sheet\d+\.xml")
+_SHARED_T_RE = re.compile(r"<t[^>]*>([^<]*)</t>")
+
+
+def tokemy_batch(paths: List[str], mode: str = "outline", start_line: int = 1, end_line: int = 100) -> str:
+    """Read up to 6 files in ONE call (mode: outline|chunk|symbol|meta; shared start/end lines). Saves tool round-trips; total output hard-capped ~6k chars."""
+    if not isinstance(paths, list) or not paths:
+        return "[TOKEMY-BATCH] paths: non-empty list required"
+    parts: List[str] = []
+    for p in paths[:6]:
+        try:
+            parts.append(f"===== {p} =====\n" + str(tokemy_read(path=p, mode=mode, start_line=start_line, end_line=end_line)))
+        except Exception as exc:
+            parts.append(f"===== {p} =====\n[TOKEMY-BATCH] failed: {exc}")
+    body = "\n\n".join(parts)
+    if len(body) > 6000:
+        body = body[:6000] + " …[TOKEMY-OUTPUT-CAP] narrow the batch"
+    return f"[TOKEMY-BATCH] {len(paths[:6])} file(s), mode={mode}\n{body}"
+
+
+_DEP_MANIFESTS = ("package.json", "pyproject.toml", "requirements.txt", "Cargo.toml", "go.mod", "Pipfile")
+
+
+def tokemy_deps(dir: str = ".") -> str:
+    """One-call dependency overview: top-level deps parsed from package.json / pyproject.toml / requirements.txt / Cargo.toml / go.mod / Pipfile found in dir."""
+    d = _abs(dir)
+    manifests = [os.path.join(d, f) for f in _DEP_MANIFESTS if os.path.isfile(os.path.join(d, f))]
+    if not manifests:
+        return f"[TOKEMY-DEPS] no dependency manifests in {d}"
+    out: List[str] = []
+    for p in manifests[:3]:
+        base = os.path.basename(p)
+        deps: List[str] = []
+        try:
+            src = open(p, "r", errors="replace").read(200000)
+            if base == "package.json":
+                try:
+                    data = json.loads(src)
+                    deps = sorted(set(data.get("dependencies", {})) | set(data.get("devDependencies", {})))
+                except json.JSONDecodeError:
+                    deps = ["<invalid json>"]
+            elif base == "requirements.txt":
+                deps = [l.strip().split(";")[0] for l in src.splitlines() if l.strip() and not l.startswith(("#", "-"))]
+            elif base == "pyproject.toml":
+                m = re.search(r"dependencies\s*=\s*\[(.*?)\]", src, re.S)
+                if m:
+                    deps = [re.split(r"[><=~!]", x)[0].strip() for x in re.findall(r"[\"']([^\"']+)[\"']", m.group(1))]
+            elif base == "Cargo.toml":
+                sec = re.search(r"\[dependencies\](.*?)(\n\[|$)", src, re.S)
+                if sec:
+                    deps = [l.split("=")[0].strip() for l in sec.group(1).splitlines() if "=" in l and not l.strip().startswith("#")]
+            elif base == "go.mod":
+                deps = [l.split()[1] for l in src.splitlines() if l.strip().startswith("require ") and len(l.split()) >= 2]
+            elif base == "Pipfile":
+                sec = re.search(r"\[packages\](.*?)(\n\[|$)", src, re.S)
+                if sec:
+                    deps = [l.split("=")[0].strip() for l in sec.group(1).splitlines() if "=" in l and not l.strip().startswith(("#", "["))]
+        except OSError as exc:
+            deps = [f"<read failed: {exc}>"]
+        if not deps:
+            deps = ["<none parsed>"]
+        out.append(f"{base}: {len(deps)} deps\n  " + ", ".join(deps[:40]) + (" …" if len(deps) > 40 else ""))
+    return "[TOKEMY-DEPS]\n" + "\n".join(out)
+
+
 # ---------- Vision guard: 1 compressed look per step (~250 tokens = 1 vision tile) ----------
 
 _LOOK_WINDOW = 20.0      # anti-loop sliding window (seconds)
@@ -1870,6 +1958,32 @@ TOOL_SPECS: List[Dict[str, Any]] = [
             "required": ["image_path"],
         },
         "fn": tokemy_look,
+    },
+    {
+        "name": "tokemy_batch",
+        "description": "Read up to 6 files in ONE call (outline|chunk|symbol|meta, shared line range). Saves round-trips; total output hard-capped.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "paths": {"type": "array", "items": {"type": "string"}},
+                "mode": {"type": "string", "enum": ["outline", "chunk", "symbol", "meta"], "default": "outline"},
+                "start_line": {"type": "integer"},
+                "end_line": {"type": "integer"},
+            },
+            "required": ["paths"],
+        },
+        "fn": tokemy_batch,
+    },
+    {
+        "name": "tokemy_deps",
+        "description": "One-call dependency overview: top-level deps from package.json / pyproject.toml / requirements.txt / Cargo.toml / go.mod / Pipfile in dir.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "dir": {"type": "string", "default": "."},
+            },
+        },
+        "fn": tokemy_deps,
     },
 ]
 
