@@ -1,5 +1,5 @@
 {
-  "name": "dev-tokemy-local",
+  "name": "Tokemy-plugin",
   "plugins": [
     {
       "name": "tokemy",
